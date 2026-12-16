@@ -3,6 +3,7 @@
 from io import BytesIO
 from pathlib import Path
 from urllib.request import Request, urlopen
+from urllib.parse import urlsplit, urlunsplit
 from PIL import Image, ImageOps
 import time
 
@@ -103,8 +104,15 @@ CREDITS = [
     "",
 ]
 
+def thumbnail_url(original_url: str) -> str:
+    parts = urlsplit(original_url)
+    prefix, filename = parts.path.rsplit("/", 1)
+    prefix = prefix.replace("/commons/", "/commons/thumb/", 1)
+    thumb_path = prefix + "/" + filename + "/3840px-" + filename
+    return urlunsplit((parts.scheme, parts.netloc, thumb_path, "", ""))
+
 def download(url: str, path: Path) -> None:
-    request = Request(url, headers={"User-Agent": "FocusLauncher/0.3 (wallpaper attribution included; build asset fetch)"})
+    request = Request(url, headers={"User-Agent": "FocusLauncherBuild/0.3 (attribution included in bundled credits; github.com/yooooooo222334884-lab/Focus-launcher)"})
     last_error = None
     for attempt in range(3):
         try:
@@ -116,12 +124,15 @@ def download(url: str, path: Path) -> None:
                     target.write(chunk)
             if path.stat().st_size < 100_000:
                 raise RuntimeError(f"Downloaded file is unexpectedly small: {path}")
+            time.sleep(6)  # polite spacing between Wikimedia requests
             return
         except Exception as exc:
             last_error = exc
             path.unlink(missing_ok=True)
             if attempt < 2:
-                time.sleep(3 * (attempt + 1))
+                # Wikimedia may temporarily return 429; back off before retrying.
+                retry_after = 30 * (attempt + 1) if getattr(exc, "code", None) == 429 else 5 * (attempt + 1)
+                time.sleep(retry_after)
     raise RuntimeError(f"Could not download {url}: {last_error}")
 
 def prepare(source: dict, index: int) -> str:
@@ -130,10 +141,10 @@ def prepare(source: dict, index: int) -> str:
     output = OUT / output_name
     if not output.exists():
         print(f"Downloading {index}/10: {source['title']}", flush=True)
-        download(source["url"], temp)
+        download(thumbnail_url(source["url"]), temp)
         with Image.open(temp) as opened:
             image = ImageOps.exif_transpose(opened).convert("RGB")
-            if image.width < 4000 or image.height < 6000:
+            if image.width < 3800 or image.height < 5600:
                 raise RuntimeError(f"Unexpected resolution for {source['title']}: {image.size}")
             target_ratio = TARGET[0] / TARGET[1]
             width, height = image.size
