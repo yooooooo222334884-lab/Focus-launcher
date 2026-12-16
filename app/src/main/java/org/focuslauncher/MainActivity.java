@@ -1,159 +1,39 @@
 package org.focuslauncher;
 
-import android.app.Activity;
-import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
-import android.graphics.Typeface;
-import android.os.Bundle;
-import android.text.Editable;
-import android.text.TextWatcher;
-import android.view.Gravity;
-import android.view.View;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
-import android.graphics.Color;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
+import android.app.*;
+import android.app.WallpaperManager;
+import android.content.*;
+import android.content.pm.*;
+import android.graphics.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.Settings;
+import android.view.*;
+import android.webkit.*;
+import android.widget.*;
+import java.util.*;
 
 public class MainActivity extends Activity {
-    private LinearLayout appList;
-    private EditText searchBox;
-    private final List<ResolveInfo> apps = new ArrayList<>();
-    private int ink = Color.rgb(28, 35, 44);
-    private int muted = Color.rgb(105, 116, 128);
-
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        getWindow().setStatusBarColor(Color.rgb(246, 248, 250));
-        getWindow().setNavigationBarColor(Color.rgb(246, 248, 250));
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(22), dp(28), dp(22), dp(12));
-        root.setBackgroundColor(Color.rgb(246, 248, 250));
-
-        TextView eyebrow = new TextView(this);
-        eyebrow.setText("FOCUS");
-        eyebrow.setTextColor(muted);
-        eyebrow.setTextSize(12);
-        eyebrow.setLetterSpacing(0.18f);
-        root.addView(eyebrow);
-
-        TextView title = new TextView(this);
-        title.setText("Choose what matters.");
-        title.setTextColor(ink);
-        title.setTextSize(27);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setPadding(0, dp(7), 0, dp(18));
-        root.addView(title);
-
-        searchBox = new EditText(this);
-        searchBox.setSingleLine(true);
-        searchBox.setTextSize(15);
-        searchBox.setHint("Search installed apps");
-        searchBox.setPadding(dp(14), dp(10), dp(14), dp(10));
-        searchBox.setBackgroundColor(Color.WHITE);
-        root.addView(searchBox, new LinearLayout.LayoutParams(-1, dp(50)));
-
-        TextView section = new TextView(this);
-        section.setText("YOUR APPS");
-        section.setTextColor(muted);
-        section.setTextSize(11);
-        section.setLetterSpacing(0.12f);
-        section.setPadding(0, dp(22), 0, dp(8));
-        root.addView(section);
-
-        ScrollView scroll = new ScrollView(this);
-        appList = new LinearLayout(this);
-        appList.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(appList);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        TextView footer = new TextView(this);
-        footer.setText("Less noise. More intention.");
-        footer.setTextColor(muted);
-        footer.setTextSize(12);
-        footer.setGravity(Gravity.CENTER);
-        footer.setPadding(0, dp(12), 0, dp(8));
-        root.addView(footer);
-
-        setContentView(root);
-        loadApps();
-        renderApps("");
-        searchBox.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
-            public void onTextChanged(CharSequence s, int st, int before, int count) { renderApps(s.toString()); }
-            public void afterTextChanged(Editable e) {}
-        });
-    }
-
-    private void loadApps() {
-        Intent query = new Intent(Intent.ACTION_MAIN, null);
-        query.addCategory(Intent.CATEGORY_LAUNCHER);
-        PackageManager pm = getPackageManager();
-        apps.clear();
-        apps.addAll(pm.queryIntentActivities(query, 0));
-        Collections.sort(apps, new Comparator<ResolveInfo>() {
-            public int compare(ResolveInfo a, ResolveInfo b) {
-                return a.loadLabel(pm).toString().compareToIgnoreCase(b.loadLabel(pm).toString());
-            }
-        });
-    }
-
-    private void renderApps(String filter) {
-        appList.removeAllViews();
-        String needle = filter.toLowerCase(Locale.ROOT).trim();
-        PackageManager pm = getPackageManager();
-        int count = 0;
-        for (ResolveInfo info : apps) {
-            String label = info.loadLabel(pm).toString();
-            if (!label.toLowerCase(Locale.ROOT).contains(needle)) continue;
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(9), dp(12), dp(9));
-            row.setBackgroundColor(Color.WHITE);
-            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(62));
-            rowParams.bottomMargin = dp(7);
-            appList.addView(row, rowParams);
-
-            TextView icon = new TextView(this);
-            icon.setText("●");
-            icon.setTextColor(Color.rgb(82, 111, 145));
-            icon.setTextSize(19);
-            icon.setGravity(Gravity.CENTER);
-            row.addView(icon, new LinearLayout.LayoutParams(dp(38), -1));
-
-            TextView name = new TextView(this);
-            name.setText(label);
-            name.setTextColor(ink);
-            name.setTextSize(15);
-            name.setPadding(dp(8), 0, 0, 0);
-            row.addView(name, new LinearLayout.LayoutParams(0, -1, 1));
-
-            row.setOnClickListener(v -> {
-                Intent launch = pm.getLaunchIntentForPackage(info.activityInfo.packageName);
-                if (launch != null) startActivity(launch);
-            });
-            count++;
-        }
-        if (count == 0) {
-            TextView empty = new TextView(this);
-            empty.setText("No matching apps.");
-            empty.setTextColor(muted);
-            empty.setPadding(dp(8), dp(16), dp(8), dp(16));
-            appList.addView(empty);
-        }
-    }
-
-    private int dp(int value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
-    }
+  LinearLayout root, body, nav;
+  String page="home";
+  int bg=Color.rgb(246,248,250), ink=Color.rgb(26,34,44), muted=Color.rgb(105,116,128), accent=Color.rgb(49,91,135);
+  @Override public void onCreate(Bundle b){super.onCreate(b); getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);show("home");}
+  int dp(int x){return (int)(x*getResources().getDisplayMetrics().density+.5f);}
+  TextView text(String s,int size,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(ink);if(bold)t.setTypeface(null,1);return t;}
+  void show(String p){page=p;root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(bg);root.setPadding(dp(20),dp(20),dp(20),dp(10));
+    TextView brand=text("FOCUS  /  "+p.toUpperCase(Locale.ROOT),12,true);brand.setTextColor(muted);root.addView(brand);
+    ScrollView sc=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(1);body.setPadding(0,dp(16),0,dp(10));sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
+    nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER);String[][] items={{"Home","home"},{"Apps","apps"},{"Notes","notes"},{"HTML","html"},{"Wallpapers","wallpapers"},{"Settings","settings"}};for(String[] it:items){Button b=button(it[0]);b.setTextSize(10);b.setPadding(dp(3),dp(8),dp(3),dp(8));nav.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));b.setOnClickListener(v->show(it[1]));}root.addView(nav);setContentView(root);
+    switch(p){case "home":home();break;case "apps":apps();break;case "notes":notes();break;case "html":html();break;case "wallpapers":wallpapers();break;case "settings":settings();break;}
+  }
+  Button button(String s){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(ink);return b;}
+  void heading(String s){TextView t=text(s,25,true);t.setPadding(0,dp(12),0,dp(12));body.addView(t);}
+  void card(String title,String sub,Runnable r){LinearLayout c=new LinearLayout(this);c.setOrientation(1);c.setPadding(dp(16),dp(13),dp(16),dp(13));c.setBackgroundColor(Color.WHITE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(9);body.addView(c,lp);TextView a=text(title,16,true);c.addView(a);TextView d=text(sub,12,false);d.setTextColor(muted);c.addView(d);c.setOnClickListener(v->r.run());}
+  void home(){heading("Choose what matters.");TextView date=text(new java.text.SimpleDateFormat("EEEE, d MMMM",Locale.getDefault()).format(new Date()),14,false);date.setTextColor(muted);body.addView(date);card("Your apps","Find and open installed apps",()->show("apps"));card("Quick notes","Capture a thought without a feed",()->show("notes"));card("HTML Studio","Write HTML and preview it live",()->show("html"));card("Wallpapers","Browse openly licensed high-resolution images",()->show("wallpapers"));card("Settings","Personalise Focus Launcher",()->show("settings"));TextView hint=text("Less noise. More intention.",12,false);hint.setTextColor(muted);hint.setPadding(0,dp(18),0,0);body.addView(hint);}
+  void apps(){heading("Your apps");EditText search=new EditText(this);search.setSingleLine(true);search.setHint("Search installed apps");body.addView(search);LinearLayout list=new LinearLayout(this);list.setOrientation(1);body.addView(list);Runnable render=()->{list.removeAllViews();String q=search.getText().toString().toLowerCase(Locale.ROOT);Intent in=new Intent(Intent.ACTION_MAIN);in.addCategory(Intent.CATEGORY_LAUNCHER);PackageManager pm=getPackageManager();List<ResolveInfo> found=pm.queryIntentActivities(in,0);Collections.sort(found,(a,b)->a.loadLabel(pm).toString().compareToIgnoreCase(b.loadLabel(pm).toString()));for(ResolveInfo ri:found){String name=ri.loadLabel(pm).toString();if(!name.toLowerCase(Locale.ROOT).contains(q))continue;Button b=button("●   "+name);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);list.addView(b);b.setOnClickListener(v->{Intent launch=pm.getLaunchIntentForPackage(ri.activityInfo.packageName);if(launch!=null)startActivity(launch);});}};search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){render.run();}public void afterTextChanged(android.text.Editable e){}});render.run();}
+  void notes(){heading("Quick Notes");EditText e=new EditText(this);e.setGravity(Gravity.TOP);e.setMinLines(12);e.setText(getPreferences(0).getString("notes",""));e.setHint("Write something useful...");e.setTextSize(16);body.addView(e,new LinearLayout.LayoutParams(-1,dp(300)));Button save=button("Save note");body.addView(save);save.setOnClickListener(v->{getPreferences(0).edit().putString("notes",e.getText().toString()).apply();Toast.makeText(this,"Note saved on this device",Toast.LENGTH_SHORT).show();});}
+  void html(){heading("HTML Studio");TextView tip=text("Edit HTML, then preview it locally. Files stay on this device unless you choose to share them.",12,false);tip.setTextColor(muted);body.addView(tip);EditText code=new EditText(this);code.setGravity(Gravity.TOP|Gravity.LEFT);code.setTextSize(13);code.setTypeface(Typeface.MONOSPACE);code.setMinLines(12);code.setText(getPreferences(0).getString("html","<!doctype html>\n<html>\n<head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head>\n<body>\n  <h1>Hello, world!</h1>\n  <p>Build something useful.</p>\n</body>\n</html>"));body.addView(code,new LinearLayout.LayoutParams(-1,dp(280)));LinearLayout actions=new LinearLayout(this);body.addView(actions);Button preview=button("Preview"),save=button("Save");actions.addView(preview,new LinearLayout.LayoutParams(0,-2,1));actions.addView(save,new LinearLayout.LayoutParams(0,-2,1));WebView web=new WebView(this);web.getSettings().setJavaScriptEnabled(false);web.setBackgroundColor(Color.WHITE);body.addView(web,new LinearLayout.LayoutParams(-1,dp(360)));preview.setOnClickListener(v->web.loadDataWithBaseURL(null,code.getText().toString(),"text/html","UTF-8",null));save.setOnClickListener(v->{getPreferences(0).edit().putString("html",code.getText().toString()).apply();Toast.makeText(this,"HTML saved",Toast.LENGTH_SHORT).show();});}
+  void wallpapers(){heading("Wallpaper gallery");TextView note=text("Live results from Wikimedia Commons. The gallery filters for portrait images at least 2160 × 4680 where available. Check each file's licence and attribution before reuse.",12,false);note.setTextColor(muted);body.addView(note);WebView w=new WebView(this);w.getSettings().setJavaScriptEnabled(true);w.setBackgroundColor(Color.WHITE);body.addView(w,new LinearLayout.LayoutParams(-1,dp(570)));String html="<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{font:15px sans-serif;background:#f6f8fa;color:#1a222c}article{background:white;padding:12px;margin:10px 0;border-radius:12px}img{width:100%;height:240px;object-fit:cover;border-radius:8px}a{color:#315b87}</style><h3>Openly licensed images</h3><div id='status'>Loading Commons images…</div><div id='items'></div><script>fetch('https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=filetype%3Abitmap%20portrait%20wallpaper%20nature&gsrnamespace=6&gsrlimit=50&prop=imageinfo&iiprop=url%7Csize%7Cextmetadata&iiurlwidth=900&format=json&origin=*').then(r=>r.json()).then(j=>{let pages=Object.values(j.query?.pages||{});let valid=pages.map(p=>({title:p.title,ii:p.imageinfo?.[0]})).filter(x=>x.ii&&x.ii.width>=2160&&x.ii.height>=4000&&x.ii.thumburl);let chosen=valid.slice(0,10);document.getElementById('status').textContent=chosen.length+' qualifying images found (up to 10).';document.getElementById('items').innerHTML=chosen.map(x=>{let m=x.ii.extmetadata||{};let lic=m.LicenseShortName?.value||'Licence not stated';let artist=(m.Artist?.value||'Creator not listed').replace(/<[^>]*>/g,'');let page='https://commons.wikimedia.org/wiki/'+encodeURIComponent(x.title.replaceAll(' ','_'));return '<article><img loading=lazy src="'+x.ii.thumburl+'"><b>'+x.title.replace('File:','')+'</b><p>'+lic+' · '+artist+'</p><a target=_blank href="'+page+'">View original and licence</a></article>'}).join('')||'No matching 4K portrait images returned. Try again later.'}).catch(e=>document.getElementById('status').textContent='Could not load Wikimedia Commons. Check your internet connection.');</script>";w.loadDataWithBaseURL("https://commons.wikimedia.org/",html,"text/html","UTF-8",null);card("Image source and licence policy","Wikimedia Commons file pages show the creator and licence for each image.",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia"))));}
+  void settings(){heading("Settings");card("Choose default home app","Set Focus Launcher as your Android Home app",()->{try{startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));}catch(Exception e){startActivity(new Intent(Settings.ACTION_SETTINGS));}});card("Notification access","Optional access to notifications; Android will ask you to approve it",()->startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));card("App details","Permissions and Android app information",()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));card("Wallpaper licence information","Only use files whose individual licence permits your intended use",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia"))));card("About Focus Launcher","Early native build · offline notes and HTML editor · Commons wallpaper gallery",()->new AlertDialog.Builder(this).setTitle("Focus Launcher").setMessage("Version 0.2.0\nMade for a simple, low-distraction home screen.").setPositiveButton("OK",null).show());}
+  @Override public void onBackPressed(){if(!page.equals("home"))show("home");else super.onBackPressed();}
 }
