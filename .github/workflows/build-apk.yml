@@ -16,6 +16,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Set up Python for wallpaper assets
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install wallpaper image processor
+        run: python -m pip install --disable-pip-version-check Pillow
+      - name: Prepare licensed 4K phone wallpapers
+        run: python scripts/prepare_wallpapers.py
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -30,8 +38,20 @@ jobs:
           gradle-version: "8.9"
       - name: Build debug APK
         run: gradle assembleDebug
+      - name: Verify APK contents and size
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          echo "APK size: $(du -h "$APK" | cut -f1)"
+          echo "Declared permissions:"
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump permissions "$APK"
+          echo "Bundled wallpapers:"
+          unzip -l "$APK" | grep 'assets/wallpapers/wallpaper_'
+          COUNT=$(unzip -l "$APK" | grep -c 'assets/wallpapers/wallpaper_')
+          test "$COUNT" -eq 10
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: focus-launcher-debug
+          name: focus-launcher-v0.3.0
           path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
