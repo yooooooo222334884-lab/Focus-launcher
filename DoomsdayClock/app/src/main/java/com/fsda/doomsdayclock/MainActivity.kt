@@ -61,14 +61,24 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 43)
         }
         if (!prefs.getBoolean(KEY_CLOCK_READY, false)) showClockSetup(true)
-        else if (prefs.getBoolean(KEY_SOUND, true)) startClockService()
-        handler.post(ticker)
     }
 
+    // Sound and UI updates are active only while this screen is in the foreground.
     override fun onResume() {
         super.onResume()
         enterImmersive()
         updateDisplay()
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
+        if (prefs.getBoolean(KEY_CLOCK_READY, false) && prefs.getBoolean(KEY_SOUND, true)) {
+            startClockService()
+        }
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(ticker)
+        stopService(Intent(this, ClockService::class.java))
+        super.onPause()
     }
 
     override fun onDestroy() {

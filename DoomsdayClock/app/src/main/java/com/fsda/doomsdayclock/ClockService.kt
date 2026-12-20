@@ -47,16 +47,39 @@ class ClockService : Service() {
         started = true
         try {
             val rate = 22050
-            val frame = ShortArray(rate) // One second: the click followed by digital silence.
-            val clickLength = (rate * 0.075).toInt()
-            for (i in 0 until clickLength) {
-                val t = i.toDouble() / rate
-                val envelope = exp(-t * 54.0)
-                val click = sin(2.0 * PI * 1540.0 * t) * 0.62 +
-                    sin(2.0 * PI * 410.0 * t) * 0.28 +
-                    sin(2.0 * PI * 2870.0 * t) * 0.10
-                val sample = (click * envelope * 24500.0).toInt().coerceIn(-32768, 32767)
-                frame[i] = sample.toShort()
+            // Two seconds lets the clock alternate between a brighter "tick" and a
+            // lower, heavier "tock". The sound is generated locally; no audio files
+            // or copyrighted movie recordings are used.
+            val frame = ShortArray(rate * 2)
+            val clickLength = (rate * 0.18).toInt()
+            for (beat in 0..1) {
+                val start = beat * rate
+                for (i in 0 until clickLength) {
+                    val t = i.toDouble() / rate
+                    val decay = if (beat == 0) 31.0 else 27.0
+                    val lowHz = if (beat == 0) 178.0 else 142.0
+                    val midHz = if (beat == 0) 735.0 else 590.0
+                    val highHz = if (beat == 0) 1320.0 else 1040.0
+
+                    // A brief noisy contact at the front gives the strike a physical edge.
+                    val noise = sin(i * 12.9898) * sin(i * 78.233)
+                    val attack = if (t < 0.009) noise * exp(-t * 560.0) * 0.34 else 0.0
+                    val body = sin(2.0 * PI * lowHz * t) * 0.48 * exp(-t * decay)
+                    val steel = sin(2.0 * PI * midHz * t) * 0.29 * exp(-t * 39.0)
+                    val overtone = sin(2.0 * PI * highHz * t) * 0.12 * exp(-t * 57.0)
+                    val rim = sin(2.0 * PI * 2240.0 * t) * 0.045 * exp(-t * 78.0)
+
+                    // A quiet spring/escapement rebound follows each main contact.
+                    val reboundTime = t - 0.067
+                    val rebound = if (reboundTime >= 0.0) {
+                        sin(2.0 * PI * (if (beat == 0) 430.0 else 360.0) * reboundTime) *
+                            0.10 * exp(-reboundTime * 62.0)
+                    } else 0.0
+
+                    val mixed = attack + body + steel + overtone + rim + rebound
+                    val sample = (mixed * 26500.0).toInt().coerceIn(-32768, 32767)
+                    frame[start + i] = sample.toShort()
+                }
             }
             val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
@@ -106,7 +129,7 @@ class ClockService : Service() {
         }
         return b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("Doomsday Clock is running")
-            .setContentText("The mechanical tick is active.")
+            .setContentText("The mechanical tick is active while the app is open.")
             .setContentIntent(pending).setOngoing(true).setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE).setPriority(Notification.PRIORITY_LOW).build()
     }
