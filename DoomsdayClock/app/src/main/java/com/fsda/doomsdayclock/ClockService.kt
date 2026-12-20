@@ -91,6 +91,7 @@ class ClockService : Service() {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun notification(): Notification {
         val open = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -98,8 +99,11 @@ class ClockService : Service() {
         val pending = PendingIntent.getActivity(this, 0, open,
             PendingIntent.FLAG_UPDATE_CURRENT or
                 (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0))
-        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
-                else @Suppress("DEPRECATION") Notification.Builder(this)
+        val b: Notification.Builder = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            Notification.Builder(this)
+        }
         return b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("Doomsday Clock is running")
             .setContentText("The mechanical tick is active.")
