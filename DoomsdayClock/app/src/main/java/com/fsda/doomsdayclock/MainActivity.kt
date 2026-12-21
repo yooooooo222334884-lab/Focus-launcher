@@ -2,12 +2,15 @@ package com.fsda.doomsdayclock
 
 import android.Manifest
 import android.app.Activity
+import android.animation.ObjectAnimator
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -19,6 +22,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.LinearInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -42,11 +46,13 @@ class MainActivity : Activity() {
     private lateinit var pauseButton: TextView
     private lateinit var imageButton: TextView
     private lateinit var soundButton: TextView
+    private var lastClockDayIndex: Long? = null
+    private var midnightAnimator: ObjectAnimator? = null
 
     private val ticker = object : Runnable {
         override fun run() {
             updateDisplay()
-            handler.postDelayed(this, (1000L - System.currentTimeMillis() % 1000L).coerceAtLeast(30L))
+            scheduleNextTick()
         }
     }
 
@@ -78,11 +84,14 @@ class MainActivity : Activity() {
     override fun onPause() {
         handler.removeCallbacks(ticker)
         stopService(Intent(this, ClockService::class.java))
+        midnightAnimator?.cancel()
+        if (::timeText.isInitialized) timeText.alpha = 1f
         super.onPause()
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(ticker)
+        midnightAnimator?.cancel()
         super.onDestroy()
     }
 
@@ -204,6 +213,37 @@ class MainActivity : Activity() {
 
     private fun mode() = prefs.getString(KEY_MODE, MODE_CLOCK) ?: MODE_CLOCK
 
+    private fun scheduleNextTick() {
+        val now = System.currentTimeMillis()
+        val delay = if (mode() == MODE_TIMER &&
+            prefs.getBoolean(KEY_TIMER_CONFIGURED, false) &&
+            prefs.getBoolean(KEY_TIMER_RUNNING, false)) {
+            val end = prefs.getLong(KEY_TIMER_END, 0L)
+            val remaining = end - now
+            if (remaining > 0L) {
+                val shownSeconds = (remaining + 999L) / 1000L
+                val nextBoundary = end - (shownSeconds - 1L) * 1000L
+                (nextBoundary - now).coerceAtLeast(20L)
+            } else {
+                30L
+            }
+        } else {
+            1000L - (now % 1000L)
+        }
+        handler.postDelayed(ticker, delay.coerceIn(20L, 1000L))
+    }
+
+    private fun blinkAtMidnight() {
+        midnightAnimator?.cancel()
+        timeText.alpha = 1f
+        midnightAnimator = ObjectAnimator.ofFloat(timeText, View.ALPHA, 1f, 0.08f, 1f).apply {
+            duration = 500L
+            repeatCount = 5
+            interpolator = LinearInterpolator()
+            start()
+        }
+    }
+
     private fun selectMode(newMode: String) {
         prefs.edit().putString(KEY_MODE, newMode).apply()
         updateDisplay()
@@ -215,8 +255,17 @@ class MainActivity : Activity() {
         if (mode() == MODE_CLOCK) {
             val base = prefs.getLong(KEY_CLOCK_BASE, 0L)
             val anchor = prefs.getLong(KEY_CLOCK_ANCHOR, System.currentTimeMillis())
-            val elapsed = ((System.currentTimeMillis() - anchor) / 1000L).coerceAtLeast(0L)
-            val value = (base + elapsed) % 86400L
+            val now = System.currentTimeMillis()
+            // Compare whole wall-clock seconds so display changes exactly on each second boundary.
+            val elapsed = (now / 1000L - anchor / 1000L).coerceAtLeast(0L)
+            val totalClockSeconds = base + elapsed
+            val value = totalClockSeconds % 86400L
+            val clockDayIndex = totalClockSeconds / 86400L
+            val previousDayIndex = lastClockDayIndex
+            if (previousDayIndex != null && clockDayIndex > previousDayIndex) {
+                blinkAtMidnight()
+            }
+            lastClockDayIndex = clockDayIndex
             timeText.text = String.format(Locale.US, "%02d:%02d:%02d",
                 value / 3600L, (value % 3600L) / 60L, value % 60L)
             statusText.text = "24 HOUR CLOCK  •  COUNTING UP"
@@ -228,17 +277,18 @@ class MainActivity : Activity() {
                 statusText.text = "TIMER NOT SET  •  PRESS SET"
             } else {
                 val running = prefs.getBoolean(KEY_TIMER_RUNNING, false)
-                val remaining = if (running)
-                    (prefs.getLong(KEY_TIMER_END, 0L) - System.currentTimeMillis()).coerceAtLeast(0L)
-                else prefs.getLong(KEY_TIMER_REMAINING, 0L).coerceAtLeast(0L)
-                if (running && remaining == 0L) {
+                val remainingMs = if (running)
+                    prefs.getLong(KEY_TIMER_END, 0L) - System.currentTimeMillis()
+                else prefs.getLong(KEY_TIMER_REMAINING, 0L)
+                val remaining = if (remainingMs > 0L) ((remainingMs + 999L) / 1000L) * 1000L else 0L
+                if (running && remainingMs <= 0L) {
                     prefs.edit().putBoolean(KEY_TIMER_RUNNING, false)
                         .putLong(KEY_TIMER_REMAINING, 0L).apply()
                 }
                 timeText.text = formatTimer(remaining)
                 statusText.text = when {
                     remaining == 0L -> "TIMER COMPLETE"
-                    running -> "COUNTDOWN RUNNING  •  MAXIMUM 11 MONTHS"
+                    running -> "COUNTDOWN RUNNING"
                     else -> "TIMER PAUSED"
                 }
             }
@@ -291,6 +341,9 @@ class MainActivity : Activity() {
                     prefs.edit().putLong(KEY_CLOCK_BASE, value)
                         .putLong(KEY_CLOCK_ANCHOR, System.currentTimeMillis())
                         .putBoolean(KEY_CLOCK_READY, true).apply()
+                    lastClockDayIndex = null
+                    midnightAnimator?.cancel()
+                    timeText.alpha = 1f
                     if (initial) prefs.edit().putBoolean(KEY_SOUND, true).apply()
                     dialog.dismiss()
                     updateDisplay()
@@ -311,73 +364,227 @@ class MainActivity : Activity() {
     }
 
     private fun showTimerSetup() {
-        val labels = listOf("Months", "Days", "Hours", "Minutes", "Seconds")
-        val max = listOf(11, 31, 23, 59, 59)
-        val fields = ArrayList<EditText>()
-        val box = LinearLayout(this).apply {
+        val labels = listOf("DAYS", "HOURS", "MINUTES", "SECONDS")
+        val limits = intArrayOf(340, 23, 59, 59)
+        val nowMs = System.currentTimeMillis()
+        val savedMs = if (prefs.getBoolean(KEY_TIMER_CONFIGURED, false)) {
+            if (prefs.getBoolean(KEY_TIMER_RUNNING, false))
+                prefs.getLong(KEY_TIMER_END, nowMs) - nowMs
+            else prefs.getLong(KEY_TIMER_REMAINING, 0L)
+        } else 0L
+        val totalSeconds = ((savedMs.coerceAtLeast(0L) + 999L) / 1000L)
+        val values = intArrayOf(
+            (totalSeconds / 86400L).coerceAtMost(340L).toInt(),
+            ((totalSeconds % 86400L) / 3600L).toInt(),
+            ((totalSeconds % 3600L) / 60L).toInt(),
+            (totalSeconds % 60L).toInt()
+        )
+
+        val dialog = Dialog(this)
+        val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(13, 13, 13))
+                setStroke(dp(1), Color.rgb(112, 86, 61))
+                cornerRadius = dp(10).toFloat()
+            }
         }
-        box.addView(TextView(this).apply {
-            text = "Choose a duration of up to 11 calendar months."
-            textSize = 13f
-            setTextColor(Color.DKGRAY)
-        }, LinearLayout.LayoutParams(-1, dp(34)))
-        labels.forEachIndexed { index, label ->
-            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            line.addView(TextView(this).apply {
+
+        val title = TextView(this).apply {
+            text = "SET COUNTDOWN"
+            textSize = 12f
+            letterSpacing = .18f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(211, 173, 126))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        panel.addView(title, LinearLayout.LayoutParams(-1, dp(20)))
+
+        val subtitle = TextView(this).apply {
+            text = "Choose a duration · maximum 11 months"
+            textSize = 9f
+            gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+        }
+        panel.addView(subtitle, LinearLayout.LayoutParams(-1, dp(16)))
+
+        val numbers = ArrayList<TextView>()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        fun stepButton(label: String, action: () -> Unit): TextView {
+            return TextView(this).apply {
                 text = label
-                textSize = 14f
-                setTextColor(Color.DKGRAY)
-            }, LinearLayout.LayoutParams(0, dp(42), 1f))
-            val input = EditText(this).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER
-                setSingleLine(true)
+                textSize = 18f
                 gravity = Gravity.CENTER
-                textSize = 16f
-                setText("0")
-                filters = arrayOf(InputFilter.LengthFilter(2))
-            }
-            fields.add(input)
-            line.addView(input, LinearLayout.LayoutParams(dp(92), dp(42)))
-            box.addView(line, LinearLayout.LayoutParams(-1, dp(44)))
-        }
-        val dialog = AlertDialog.Builder(this).setTitle("Set countdown")
-            .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("START", null).setNegativeButton("CANCEL", null).create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val nums = ArrayList<Int>()
-                for (i in fields.indices) {
-                    val n = fields[i].text.toString().toIntOrNull() ?: 0
-                    if (n > max[i]) {
-                        fields[i].error = "Maximum " + max[i]
-                        return@setOnClickListener
-                    }
-                    nums.add(n)
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(35, 32, 29))
+                    setStroke(dp(1), Color.rgb(88, 72, 57))
+                    cornerRadius = dp(5).toFloat()
                 }
-                val now = ZonedDateTime.now()
-                val target = now.plusMonths(nums[0].toLong()).plusDays(nums[1].toLong())
-                    .plusHours(nums[2].toLong()).plusMinutes(nums[3].toLong()).plusSeconds(nums[4].toLong())
-                if (target.isAfter(now.plusMonths(11))) {
-                    fields[1].error = "This exceeds 11 months"
-                    return@setOnClickListener
-                }
-                val duration = target.toInstant().toEpochMilli() - now.toInstant().toEpochMilli()
-                if (duration < 1000L) {
-                    fields[4].error = "Enter at least 1 second"
-                    return@setOnClickListener
-                }
-                prefs.edit().putBoolean(KEY_TIMER_CONFIGURED, true)
-                    .putBoolean(KEY_TIMER_RUNNING, true)
-                    .putLong(KEY_TIMER_END, System.currentTimeMillis() + duration)
-                    .putLong(KEY_TIMER_REMAINING, duration)
-                    .putString(KEY_MODE, MODE_TIMER).apply()
-                dialog.dismiss()
-                updateDisplay()
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
             }
         }
+
+        fun updateNumber(index: Int) {
+            numbers[index].text = if (index == 0)
+                String.format(Locale.US, "%02d", values[index])
+            else String.format(Locale.US, "%02d", values[index])
+        }
+
+        val summary = TextView(this).apply {
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(207, 207, 207))
+        }
+        val error = TextView(this).apply {
+            textSize = 9f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(230, 139, 109))
+        }
+
+        fun refreshSummary() {
+            summary.text = String.format(
+                Locale.US, "%dd   %02dh   %02dm   %02ds",
+                values[0], values[1], values[2], values[3]
+            )
+        }
+
+        labels.forEachIndexed { index, label ->
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(23, 23, 23))
+                    setStroke(dp(1), Color.rgb(70, 59, 49))
+                    cornerRadius = dp(6).toFloat()
+                }
+            }
+            val caption = TextView(this).apply {
+                text = label
+                textSize = 8f
+                letterSpacing = .05f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(177, 164, 150))
+            }
+            cell.addView(caption, LinearLayout.LayoutParams(-1, dp(14)))
+
+            val number = TextView(this).apply {
+                text = String.format(Locale.US, "%02d", values[index])
+                textSize = 21f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                typeface = Typeface.create("monospace", Typeface.NORMAL)
+                includeFontPadding = false
+            }
+            numbers.add(number)
+            cell.addView(number, LinearLayout.LayoutParams(-1, dp(28)))
+
+            val controls = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            val minus = stepButton("−") {
+                values[index] = (values[index] - 1).coerceAtLeast(0)
+                updateNumber(index)
+                refreshSummary()
+                error.text = ""
+            }
+            val plus = stepButton("+") {
+                values[index] = (values[index] + 1).coerceAtMost(limits[index])
+                updateNumber(index)
+                refreshSummary()
+                error.text = ""
+            }
+            controls.addView(minus, LinearLayout.LayoutParams(dp(25), dp(24)).apply {
+                marginEnd = dp(4)
+            })
+            controls.addView(plus, LinearLayout.LayoutParams(dp(25), dp(24)).apply {
+                marginStart = dp(4)
+            })
+            cell.addView(controls, LinearLayout.LayoutParams(-1, dp(25)))
+
+            row.addView(cell, LinearLayout.LayoutParams(0, dp(72), 1f).apply {
+                marginStart = dp(3)
+                marginEnd = dp(3)
+            })
+        }
+        panel.addView(row, LinearLayout.LayoutParams(-1, dp(76)))
+
+        refreshSummary()
+        panel.addView(summary, LinearLayout.LayoutParams(-1, dp(19)))
+        panel.addView(error, LinearLayout.LayoutParams(-1, dp(15)))
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        fun actionButton(label: String, primary: Boolean, action: () -> Unit): TextView {
+            return TextView(this).apply {
+                text = label
+                textSize = 10f
+                letterSpacing = .04f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                background = GradientDrawable().apply {
+                    setColor(if (primary) Color.rgb(105, 76, 48) else Color.rgb(31, 29, 27))
+                    setStroke(dp(1), if (primary) Color.rgb(184, 137, 89) else Color.rgb(83, 70, 59))
+                    cornerRadius = dp(5).toFloat()
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
+            }
+        }
+
+        val cancel = actionButton("CANCEL", false) { dialog.dismiss() }
+        val start = actionButton("START TIMER", true) {
+            val now = ZonedDateTime.now()
+            val target = now.plusDays(values[0].toLong())
+                .plusHours(values[1].toLong())
+                .plusMinutes(values[2].toLong())
+                .plusSeconds(values[3].toLong())
+            if (target.isAfter(now.plusMonths(11))) {
+                error.text = "That duration is over the 11-month limit."
+                return@actionButton
+            }
+            val duration = target.toInstant().toEpochMilli() - now.toInstant().toEpochMilli()
+            if (duration < 1000L) {
+                error.text = "Set a duration of at least one second."
+                return@actionButton
+            }
+            prefs.edit().putBoolean(KEY_TIMER_CONFIGURED, true)
+                .putBoolean(KEY_TIMER_RUNNING, true)
+                .putLong(KEY_TIMER_END, System.currentTimeMillis() + duration)
+                .putLong(KEY_TIMER_REMAINING, duration)
+                .putString(KEY_MODE, MODE_TIMER).apply()
+            dialog.dismiss()
+            updateDisplay()
+        }
+        actions.addView(cancel, LinearLayout.LayoutParams(0, dp(32), 1f).apply {
+            marginEnd = dp(5)
+        })
+        actions.addView(start, LinearLayout.LayoutParams(0, dp(32), 1.25f).apply {
+            marginStart = dp(5)
+        })
+        panel.addView(actions, LinearLayout.LayoutParams(-1, dp(34)))
+
+        dialog.setContentView(panel)
         dialog.show()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.93f).toInt(),
+            WindowManager.LayoutParams.WRAP_CONTENT
+        )
     }
 
     private fun togglePause() {
