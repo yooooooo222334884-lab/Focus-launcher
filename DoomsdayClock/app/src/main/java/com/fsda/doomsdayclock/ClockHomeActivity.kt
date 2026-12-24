@@ -329,7 +329,6 @@ class ClockHomeActivity : Activity() {
                     else -> "TIMER PAUSED"
                 }
             }
-            val configured = prefs.getBoolean(MainActivity.KEY_TIMER_CONFIGURED, false)
             pauseButton.visibility = if (configured) View.VISIBLE else View.INVISIBLE
             pauseButton.text = if (prefs.getBoolean(MainActivity.KEY_TIMER_RUNNING, false)) "PAUSE" else "RESUME"
         }
