@@ -25,8 +25,8 @@ The single combined effect is triggered on each whole-second boundary. Its fadin
 ## Background playback and battery
 
 - The screen is silent while the app is visible.
-- When the app is no longer visible, a media-playback foreground service starts and displays an ongoing Android notification. It plays the tick + echo while the phone is in the background or the screen is off.
-- The service uses a partial wake lock to keep the once-per-second cadence while background playback is enabled. The saved clock/timer values are based on timestamps, so the displayed time can be recalculated accurately when reopened.
+- Once the clock is configured and sound is enabled, the media-playback foreground service is prepared while the app is visible so Android does not have to start a new foreground service after the app is already backgrounded. It stays silent while the clock screen is visible; it plays the tick + echo only after the app becomes hidden, including while the phone screen is off.
+- The service holds a partial wake lock only while hidden background playback is active, not while the app is visible. The saved clock/timer values are based on timestamps, so the displayed time can be recalculated accurately when reopened.
 - Sound can be disabled from the app.
 - Continuous sound plus a wake lock uses battery. Android battery controls and manufacturer-specific process restrictions can still affect uninterrupted operation; no app can guarantee zero lag or 100% uptime on every phone.
 - The boot receiver attempts to resume enabled background playback after a device restart. Android may restrict automatic service starts depending on OS version and device policy.
