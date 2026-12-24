@@ -11,6 +11,8 @@ class BootReceiver : BroadcastReceiver() {
         val p = context.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
         if (!p.getBoolean(MainActivity.KEY_CLOCK_READY, false) ||
             !p.getBoolean(MainActivity.KEY_SOUND, true)) return
+        // A process/device restart means the clock UI is no longer visible.
+        p.edit().putBoolean(ClockHomeActivity.KEY_APP_VISIBLE, false).apply()
         val service = Intent(context, ClockService::class.java)
         try {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service)
