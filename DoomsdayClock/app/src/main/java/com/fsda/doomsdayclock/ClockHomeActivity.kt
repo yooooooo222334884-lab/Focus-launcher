@@ -93,16 +93,21 @@ class ClockHomeActivity : Activity() {
     }
 
     override fun onPause() {
+        // Stop UI work immediately, but do not start audio until the Activity is
+        // completely hidden. This avoids sound during dialogs and the image picker.
         handler.removeCallbacks(ticker)
         midnightAnimator?.cancel()
         if (::timeText.isInitialized) timeText.alpha = 1f
+        super.onPause()
+    }
 
+    override fun onStop() {
+        super.onStop()
         if (prefs.getBoolean(MainActivity.KEY_CLOCK_READY, false) &&
             prefs.getBoolean(MainActivity.KEY_SOUND, true)
         ) {
             startClockService()
         }
-        super.onPause()
     }
 
     override fun onDestroy() {
