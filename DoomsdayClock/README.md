@@ -1,30 +1,42 @@
 # Doomsday Clock
 
-Native offline-first Android clock and long-duration countdown.
+An offline-first Android clock and long-duration countdown with a dark, cinematic 16:9 landscape display.
 
 ## Features
-- Landscape-only UI with a centered 16:9 display canvas.
-- Clock mode starts at a user-entered HHMMSS value and counts forward on a 24-hour cycle.
-- Clock seconds advance on regular wall-clock second boundaries.
-- Crossing midnight displays 00:00:00 and blinks the time display for three seconds. The sound does not change at midnight.
-- Timer mode supports durations up to 11 calendar months, with pause and resume.
-- The timer setup uses four clear duration controls: days, hours, minutes, and seconds.
-- The uploaded MP3 recording is stored locally in the app and played once per second. The same recording and playback level are used every second; there is no hourly variation.
-- The recording is played by a small SoundPool at full playback level. The phone's media-volume control remains respected.
-- Foreground-only audio: sound starts when the activity becomes visible and stops in onPause when the user leaves the app or the screen is covered by another activity.
-- The UI update loop stops outside the foreground. Clock and timer values are recalculated from saved timestamps when reopened.
-- User-selected image backgrounds through Android's file picker; no broad storage permission.
-- No internet permission, analytics, account, ad, or external runtime library.
+
+- First launch asks for a 24-hour clock start value in six digits: `HHMMSS`.
+- Clock counts forward on regular wall-clock second boundaries and wraps after 23:59:59.
+- Crossing midnight displays `00:00:00` and blinks for three seconds.
+- Timer has five fields: `MONTHS : DAYS : HOURS : MINUTES : SECONDS`.
+- Maximum timer selection: `11:30:24:59:59`. Months use calendar-month arithmetic; the remaining fields are added to that date.
+- Pause and resume for the countdown.
+- Black is the default background. Choose a custom picture through Android's document picker; the chosen image URI is persisted locally.
+- No account, analytics, ads, internet permission, or network dependency.
+
+## Sound design
+
+The app keeps the project's supplied `clock_tick.mp3` as its source recording. During the GitHub Actions build, FFmpeg derives a local WAV effect from that recording:
+
+1. A low-passed, deep tick lasting 0.5 seconds.
+2. After that tick begins, a lower-pitched, quieter echo starts at 0.5 seconds and fades across 0.7 seconds.
+
+The single combined effect is triggered on each whole-second boundary. Its fading echo tail can overlap the next second's tick slightly. The same effect and cadence are used regardless of whether Clock or Timer is selected.
+
+## Background playback and battery
+
+- The screen is silent while the app is visible.
+- When the app is no longer visible, a media-playback foreground service starts and displays an ongoing Android notification. It plays the tick + echo while the phone is in the background or the screen is off.
+- The service uses a partial wake lock to keep the once-per-second cadence while background playback is enabled. The saved clock/timer values are based on timestamps, so the displayed time can be recalculated accurately when reopened.
+- Sound can be disabled from the app.
+- Continuous sound plus a wake lock uses battery. Android battery controls and manufacturer-specific process restrictions can still affect uninterrupted operation; no app can guarantee zero lag or 100% uptime on every phone.
+- The boot receiver attempts to resume enabled background playback after a device restart. Android may restrict automatic service starts depending on OS version and device policy.
 
 ## Build
-GitHub Actions builds a debug APK on pushes to the doomsday-clock branch.
-With JDK 17, Android SDK 35, and Gradle 8.9: run `gradle assembleDebug`.
-APK output: `app/build/outputs/apk/debug/app-debug.apk`.
 
-## First launch
-Enter six digits as HHMMSS. For example, 235950 begins at 23:59:50, then advances to midnight and continues the 24-hour cycle.
+The GitHub Actions workflow on the `doomsday-clock` branch installs JDK 17, Android SDK 35, Gradle 8.9, and FFmpeg. It generates `clock_tick_effect.wav` from the bundled MP3 and runs:
 
-## Power behavior
-When the app is in the foreground, a foreground media-playback service plays the bundled recording once per second. The service uses a small in-memory SoundPool and the local MP3 asset. When the activity pauses, the service stops and the UI's periodic update loop is removed. In the background the app does not keep a service, audio pool, timer loop, or wake lock running. On reopening, display values are recalculated from persisted timestamps.
+```bash
+gradle assembleDebug
+```
 
-The app does not force the display to remain lit; keeping the display on all day can consume substantial battery and contribute to screen wear. Continuous foreground ticking still uses some power. Android manufacturer restrictions can affect foreground playback, but no background audio is intended.
+The debug APK is uploaded as the `doomsday-clock-debug-apk` workflow artifact and published as a GitHub prerelease asset.
