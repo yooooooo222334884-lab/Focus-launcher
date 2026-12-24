@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: doomsday-clock-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -50,9 +54,20 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build debug APK
+      - name: Build debug APK (retry transient dependency rate limits)
         working-directory: DoomsdayClock
-        run: gradle assembleDebug
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if gradle assembleDebug; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Gradle attempt $attempt failed; waiting before retry."
+              sleep 30
+            fi
+          done
+          exit 1
 
       - name: Verify APK
         run: |
