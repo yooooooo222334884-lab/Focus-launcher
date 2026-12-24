@@ -83,10 +83,14 @@ class ClockHomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        // Mark the UI visible before stopping the service. If a prior start is
-        // still shutting down, its tick loop also checks this flag before audio.
+        // Start/keep the foreground service while the Activity is visible,
+        // which avoids trying to create a new FGS only after Android backgrounds it.
         prefs.edit().putBoolean(KEY_APP_VISIBLE, true).apply()
-        stopService(Intent(this, ClockService::class.java))
+        if (prefs.getBoolean(MainActivity.KEY_CLOCK_READY, false) &&
+            prefs.getBoolean(MainActivity.KEY_SOUND, true)
+        ) {
+            startClockService()
+        }
         enterImmersive()
         updateDisplay()
         handler.removeCallbacks(ticker)
@@ -94,16 +98,9 @@ class ClockHomeActivity : Activity() {
     }
 
     override fun onPause() {
-        // Start the foreground service while the Activity is still foreground-
-        // eligible. It stays silent until onStop marks this Activity hidden.
         handler.removeCallbacks(ticker)
         midnightAnimator?.cancel()
         if (::timeText.isInitialized) timeText.alpha = 1f
-        if (prefs.getBoolean(MainActivity.KEY_CLOCK_READY, false) &&
-            prefs.getBoolean(MainActivity.KEY_SOUND, true)
-        ) {
-            startClockService()
-        }
         super.onPause()
     }
 
@@ -401,6 +398,7 @@ class ClockHomeActivity : Activity() {
                     timeText.alpha = 1f
                     dialog.dismiss()
                     updateDisplay()
+                    if (prefs.getBoolean(MainActivity.KEY_SOUND, true)) startClockService()
                 }
             }
         }
@@ -675,7 +673,8 @@ class ClockHomeActivity : Activity() {
     private fun toggleSound() {
         val enabled = !prefs.getBoolean(MainActivity.KEY_SOUND, true)
         prefs.edit().putBoolean(MainActivity.KEY_SOUND, enabled).apply()
-        if (!enabled) stopService(Intent(this, ClockService::class.java))
+        if (enabled) startClockService()
+        else stopService(Intent(this, ClockService::class.java))
         updateDisplay()
     }
 
