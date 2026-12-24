@@ -83,8 +83,9 @@ class ClockHomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        // Foreground is always silent. The same service is started again when
-        // Android pauses this screen, without changing its second-boundary cadence.
+        // Mark the UI visible before stopping the service. If a prior start is
+        // still shutting down, its tick loop also checks this flag before audio.
+        prefs.edit().putBoolean(KEY_APP_VISIBLE, true).apply()
         stopService(Intent(this, ClockService::class.java))
         enterImmersive()
         updateDisplay()
@@ -93,21 +94,22 @@ class ClockHomeActivity : Activity() {
     }
 
     override fun onPause() {
-        // Stop UI work immediately, but do not start audio until the Activity is
-        // completely hidden. This avoids sound during dialogs and the image picker.
+        // Start the foreground service while the Activity is still foreground-
+        // eligible. It stays silent until onStop marks this Activity hidden.
         handler.removeCallbacks(ticker)
         midnightAnimator?.cancel()
         if (::timeText.isInitialized) timeText.alpha = 1f
-        super.onPause()
-    }
-
-    override fun onStop() {
-        super.onStop()
         if (prefs.getBoolean(MainActivity.KEY_CLOCK_READY, false) &&
             prefs.getBoolean(MainActivity.KEY_SOUND, true)
         ) {
             startClockService()
         }
+        super.onPause()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        prefs.edit().putBoolean(KEY_APP_VISIBLE, false).apply()
     }
 
     override fun onDestroy() {
@@ -758,6 +760,7 @@ class ClockHomeActivity : Activity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        const val KEY_APP_VISIBLE = "clock_app_visible"
         private const val KEY_TIMER_MONTHS = "timer_months"
         private const val KEY_TIMER_DAYS = "timer_days"
         private const val KEY_TIMER_HOURS = "timer_hours"
