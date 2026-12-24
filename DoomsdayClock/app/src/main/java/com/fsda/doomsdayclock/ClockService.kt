@@ -32,11 +32,16 @@ class ClockService : Service() {
     private val tickLoop = object : Runnable {
         override fun run() {
             if (!started || !tickLoaded) return
-            try {
-                // Three streams allow the 0.7-second echo tail to overlap a later tick.
-                soundPool?.play(tickSoundId, 1f, 1f, 1, 0, 1f)
-            } catch (_: Exception) {
-                // Audio failure must not stop the clock/timer data from remaining accurate.
+            val prefs = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE)
+            val shouldPlay = !prefs.getBoolean(ClockHomeActivity.KEY_APP_VISIBLE, true) &&
+                prefs.getBoolean(MainActivity.KEY_SOUND, true)
+            if (shouldPlay) {
+                try {
+                    // Three streams allow the 0.7-second echo tail to overlap a later tick.
+                    soundPool?.play(tickSoundId, 1f, 1f, 1, 0, 1f)
+                } catch (_: Exception) {
+                    // Audio failure must not stop the clock/timer data from remaining accurate.
+                }
             }
             val delay = 1000L - (System.currentTimeMillis() % 1000L)
             handler.postDelayed(this, delay.coerceAtLeast(20L))
