@@ -16,27 +16,59 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
+
       - name: Install Android 35 SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Create the low tick + delayed echo effect from the supplied recording
+        working-directory: DoomsdayClock
+        run: |
+          mkdir -p app/src/main/res/raw
+          ffmpeg -hide_banner -y -i app/src/main/res/raw/clock_tick.mp3 \
+            -filter_complex "[0:a]atrim=duration=0.5,asetpts=PTS-STARTPTS,highpass=f=35,lowpass=f=230,volume=1.0,afade=t=out:st=0.36:d=0.14[tick];[0:a]atrim=duration=0.5,asetpts=PTS-STARTPTS,atempo=0.7142857,lowpass=f=140,volume=0.42,afade=t=out:st=0.42:d=0.28,adelay=500:all=1[echo];[tick][echo]amix=inputs=2:duration=longest:dropout_transition=0,alimiter=limit=0.92[out]" \
+            -map "[out]" -ac 1 -ar 22050 -c:a pcm_s16le \
+            app/src/main/res/raw/clock_tick_effect.wav
+          test -s app/src/main/res/raw/clock_tick_effect.wav
+          echo "Generated sound:"
+          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 app/src/main/res/raw/clock_tick_effect.wav
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+
       - name: Build debug APK
         working-directory: DoomsdayClock
         run: gradle assembleDebug
+
+      - name: Verify APK
+        run: |
+          APK=DoomsdayClock/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          echo "APK size: $(du -h "$APK" | cut -f1)"
+          echo "Declared permissions:"
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump permissions "$APK"
+
       - uses: actions/upload-artifact@v4
         with:
           name: doomsday-clock-debug-apk
           path: DoomsdayClock/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
       - name: Publish prerelease APK
         uses: ncipollo/release-action@v1
         with:
