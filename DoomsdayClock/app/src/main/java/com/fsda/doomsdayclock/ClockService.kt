@@ -36,12 +36,16 @@ class ClockService : Service() {
             val shouldPlay = !prefs.getBoolean(ClockHomeActivity.KEY_APP_VISIBLE, true) &&
                 prefs.getBoolean(MainActivity.KEY_SOUND, true)
             if (shouldPlay) {
+                acquireWakeLock()
                 try {
                     // Three streams allow the 0.7-second echo tail to overlap a later tick.
                     soundPool?.play(tickSoundId, 1f, 1f, 1, 0, 1f)
                 } catch (_: Exception) {
                     // Audio failure must not stop the clock/timer data from remaining accurate.
                 }
+            } else {
+                // No partial wake lock is held while the app itself is visible.
+                releaseWakeLock()
             }
             val delay = 1000L - (System.currentTimeMillis() % 1000L)
             handler.postDelayed(this, delay.coerceAtLeast(20L))
@@ -72,7 +76,6 @@ class ClockService : Service() {
             startForeground(NOTIFICATION_ID, notification())
         }
 
-        acquireWakeLock()
         startTickLoop()
         return START_STICKY
     }
